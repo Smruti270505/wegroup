@@ -1,22 +1,9 @@
-const express =
-    require("express");
+const express = require("express");
+const auth = require("../middleware/authMiddleware");
+const { getConversation } = require("../controllers/messageController");
 
-const router =
-    express.Router();
+const router = express.Router();
 
-const {
+router.get("/:name", auth, getConversation);
 
-    saveMessage
-
-} = require(
-
-    "../controllers/messageController"
-);
-
-router.post(
-    "/",
-    saveMessage
-);
-
-module.exports =
-    router;
+module.exports = router;

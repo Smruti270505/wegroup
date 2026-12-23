@@ -1,55 +1,20 @@
 const express = require("express");
-const authMiddleware =
-    require("../middleware/authMiddleware");
+const auth = require("../middleware/authMiddleware");
+const users = require("../controllers/userController");
+
 const router = express.Router();
 
-const {
+router.post("/signup", users.signup);
+router.post("/login", users.login);
 
-    signup,
+router.put("/follow", auth, users.followUser);
+router.get("/me", auth, users.getMe);
+router.put("/me", auth, users.updateMe);
+router.get("/all", auth, users.getAllUsers);
+router.get("/search/users", auth, users.searchUsers);
+router.get("/notifications", auth, users.getNotifications);
 
-    login,
-
-    followUser,
-
-    getUser,
-    getAllUsers,
-
-    searchUsers,
-    getNotifications
-
-} = require("../controllers/userController");
-
-// SIGNUP ROUTE
-
-router.post("/signup", signup);
-
-// LOGIN ROUTE
-
-router.post("/login", login);
-router.put(
-
-    "/follow",
-
-    authMiddleware,
-
-    followUser
-);
-router.get(
-
-    "/search/users",
-
-    searchUsers
-);
-router.get("/all", getAllUsers);
-
-router.get("/:id", getUser);
-router.get(
-
-    "/notifications/:username",
-
-    getNotifications
-);
-
-
+// Keep this last, or it would catch "/me" and "/all"
+router.get("/:id", auth, users.getUser);
 
 module.exports = router;

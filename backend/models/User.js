@@ -10,6 +10,13 @@ const userSchema = new mongoose.Schema(
 },
     
 
+    bio: {
+
+        type: String,
+
+        default: ""
+    },
+
     name: {
 
         type: String,

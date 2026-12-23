@@ -1,51 +1,17 @@
 async function loadVisitProfile() {
-
-    let email =
-        localStorage.getItem(
-
-            "visitProfileEmail"
-        );
-
     try {
+        const id = localStorage.getItem("visitProfileId");
+        const user = await api(`/users/${encodeURIComponent(id)}`);
 
-        let response =
-            await fetch(
+        document.getElementById("visitAvatar").src = avatarUrl(user.name);
+        document.getElementById("visitName").innerText = user.name;
+        document.getElementById("visitEmail").innerText = user.bio;
+        document.getElementById("visitFollowers").innerText = user.followers.length;
+        document.getElementById("visitFollowing").innerText = user.following.length;
 
-                `http://localhost:5000/users/${email}`
-            );
-
-        let user =
-            await response.json();
-
-        document.getElementById(
-            "visitAvatar"
-        ).src =
-
-            `https://ui-avatars.com/api/?name=${user.name}`;
-
-        document.getElementById(
-            "visitName"
-        ).innerText =
-            user.name;
-
-        document.getElementById(
-            "visitEmail"
-        ).innerText =
-            user.email;
-
-        document.getElementById(
-            "visitFollowers"
-        ).innerText =
-            user.followers.length;
-
-        document.getElementById(
-            "visitFollowing"
-        ).innerText =
-            user.following.length;
-
-    } catch(error) {
-
+    } catch (error) {
         console.log(error);
+        document.getElementById("visitName").innerText = "User not found";
     }
 }
 

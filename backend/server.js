@@ -1,199 +1,112 @@
 require("dotenv").config();
 
+const http = require("http");
 const express = require("express");
 const mongoose = require("mongoose");
 const cors = require("cors");
+const { Server } = require("socket.io");
 
-const userRoutes =
-    require("./routes/userRoutes");
+const userRoutes = require("./routes/userRoutes");
+const postRoutes = require("./routes/postRoutes");
+const messageRoutes = require("./routes/messageRoutes");
+const { userFromToken } = require("./middleware/authMiddleware");
+const { GROUP, saveMessage } = require("./controllers/messageController");
 
-const postRoutes =
-    require("./routes/postRoutes");
+if (!process.env.MONGO_URI || !process.env.JWT_SECRET) {
+    console.log("Add MONGO_URI and JWT_SECRET to backend/.env");
+    process.exit(1);
+}
 
-const messageRoutes =
-    require("./routes/messageRoutes");
-const app = express();
-
-const PORT = 5000;
-
-// DATABASE CONNECTION
+const PORT = process.env.PORT || 5000;
 
 mongoose.connect(process.env.MONGO_URI)
+    .then(() => console.log("MongoDB Connected 🚀"))
+    .catch((error) => console.log(error));
 
-.then(function() {
-
-    console.log("MongoDB Connected 🚀");
-
-})
-
-.catch(function(error) {
-
-    console.log(error);
-});
-
-// MIDDLEWARE
+const app = express();
 
 app.use(cors());
-
 app.use(express.json());
 
-// ROUTES
-
 app.use("/users", userRoutes);
-
 app.use("/posts", postRoutes);
-app.use(
-    "/messages",
-    messageRoutes
-);
+app.use("/messages", messageRoutes);
 
-// HOME ROUTE
+app.get("/", (req, res) => res.send("WeGroup Backend Running 🚀"));
 
-app.get("/", function(req, res) {
+// One place to handle errors from every route
+app.use((error, req, res, next) => {
 
-    res.send("WeGroup Backend Running 🚀");
+    if (error.name === "CastError") {
+        return res.status(404).json({ message: "Not found" });
+    }
+
+    if (error.name === "MulterError") {
+        return res.status(400).json({ message: "Image must be under 5 MB" });
+    }
+
+    console.log(error);
+
+    res.status(error.status || 500).json({
+        message: error.status ? error.message : "Server error"
+    });
 });
 
-// START SERVER
+const server = http.createServer(app);
+const io = new Server(server, { cors: { origin: "*" } });
 
-const http =
-    require("http");
+// Chat needs a valid login token
+io.use(async (socket, next) => {
+    const user = await userFromToken(socket.handshake.auth.token);
+    if (!user) return next(new Error("Please login again"));
+    socket.username = user.name;
+    next();
+});
 
-const {
+function sendOnlineUsers() {
+    const names = [...io.sockets.sockets.values()].map((s) => s.username);
+    io.emit("onlineUsers", [...new Set(names)]);
+}
 
-    Server
-
-} = require("socket.io");
-
-const server =
-    http.createServer(app);
-
-const io =
-    new Server(server, {
-
-        cors: {
-
-            origin: "*"
-        }
-    });
-
-// SOCKET CONNECTION
-
-let onlineUsers = [];
+// Each user has a private "room" that all their open tabs join
+const roomOf = (name) => `user:${name}`;
 
 io.on("connection", (socket) => {
 
-    console.log(
-        "User connected:",
-        socket.id
-    );
+    socket.join(roomOf(socket.username));
+    sendOnlineUsers();
 
-    // USER ONLINE
+    socket.on("sendMessage", async (data) => {
+        try {
+            const saved = await saveMessage(
+                socket.username, data && data.to, data && data.message
+            );
+            if (!saved) return;
 
-    socket.on(
-
-        "userOnline",
-
-        (username) => {
-
-            socket.username =
-                username;
-
-            if (
-
-                !onlineUsers.includes(
-                    username
-                )
-
-            ) {
-
-                onlineUsers.push(
-                    username
-                );
+            if (saved.receiver === GROUP) {
+                io.emit("receiveMessage", saved);
+            } else {
+                // Only the two people in the DM get it
+                io.to(roomOf(saved.sender))
+                    .to(roomOf(saved.receiver))
+                    .emit("receiveMessage", saved);
             }
-
-            io.emit(
-
-                "onlineUsers",
-
-                onlineUsers
-            );
+        } catch (error) {
+            console.log(error);
         }
-    );
+    });
 
-    // SEND MESSAGE
+    socket.on("typing", (data) => {
+        const to = data && data.to;
+        if (typeof to !== "string") return;
 
-    socket.on(
+        const event = { from: socket.username, to };
 
-        "sendMessage",
+        if (to === GROUP) socket.broadcast.emit("userTyping", event);
+        else socket.to(roomOf(to)).emit("userTyping", event);
+    });
 
-        (data) => {
-
-            io.emit(
-
-                "receiveMessage",
-
-                data
-            );
-        }
-    );
-
-    // TYPING
-
-    socket.on(
-
-        "typing",
-
-        (username) => {
-
-            socket.broadcast.emit(
-
-                "userTyping",
-
-                username
-            );
-        }
-    );
-
-    // DISCONNECT
-
-    socket.on(
-
-        "disconnect",
-
-        () => {
-
-            console.log(
-
-                "User disconnected"
-            );
-
-            onlineUsers =
-
-                onlineUsers.filter(
-
-                    user =>
-
-                        user !==
-                        socket.username
-                );
-
-            io.emit(
-
-                "onlineUsers",
-
-                onlineUsers
-            );
-        }
-    );
+    socket.on("disconnect", sendOnlineUsers);
 });
 
-// START SERVER
-
-server.listen(PORT, () => {
-
-    console.log(
-
-        `Server running on port ${PORT}`
-    );
-});
+server.listen(PORT, () => console.log(`Server running on port ${PORT}`));

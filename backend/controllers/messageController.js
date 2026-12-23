@@ -1,51 +1,49 @@
-const Message =
-    require("../models/Message");
+const Message = require("../models/Message");
+const User = require("../models/User");
+const { isText } = require("../utils");
 
-async function saveMessage(req, res) {
+const GROUP = "Global Chat";
 
-    try {
+const publicMessage = (m) => ({
+    _id: m._id,
+    sender: m.sender,
+    receiver: m.receiver,
+    text: m.text,
+    createdAt: m.createdAt
+});
 
-        const {
+// Returns the saved message, or null if it isn't allowed
+async function saveMessage(sender, receiver, text) {
 
-            sender,
+    if (!isText(receiver, 50) || !isText(text, 1000)) return null;
 
-            receiver,
-
-            text
-
-        } = req.body;
-
-        const message =
-            new Message({
-
-                sender,
-
-                receiver,
-
-                text
-            });
-
-        await message.save();
-
-        res.status(201).json({
-
-            message:
-                "Message saved"
-        });
-
-    } catch(error) {
-
-        console.log(error);
-
-        res.status(500).json({
-
-            message:
-                "Server error"
-        });
+    if (receiver !== GROUP) {
+        if (receiver === sender) return null;
+        if (!(await User.findOne({ name: receiver }))) return null;
     }
+
+    const message = new Message({ sender, receiver, text: text.trim() });
+    await message.save();
+    return publicMessage(message);
 }
 
-module.exports = {
+// Last 100 messages of one conversation
+async function getConversation(req, res) {
 
-    saveMessage
-};
+    const me = req.user.name;
+    const other = req.params.name;
+
+    // For a DM, one side must always be the logged-in user
+    const filter = other === GROUP
+        ? { receiver: GROUP }
+        : { $or: [
+            { sender: me, receiver: other },
+            { sender: other, receiver: me }
+        ] };
+
+    const newest = await Message.find(filter).sort({ createdAt: -1 }).limit(100);
+
+    res.json(newest.map(publicMessage).reverse());
+}
+
+module.exports = { GROUP, saveMessage, getConversation };

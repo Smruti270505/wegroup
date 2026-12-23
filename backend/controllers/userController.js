@@ -1,476 +1,175 @@
 const bcrypt = require("bcryptjs");
-const Notification =
-    require("../models/Notification");
 const jwt = require("jsonwebtoken");
-// TEMPORARY USERS ARRAY
 const User = require("../models/User");
-
-
-// SIGNUP CONTROLLER
+const Notification = require("../models/Notification");
+const { isText, escapeRegex, publicUser, privateUser } = require("../utils");
 
 async function signup(req, res) {
 
-    try {
+    const { name, email, password } = req.body || {};
 
-        let {
-
-            name,
-
-            email,
-
-            password
-
-        } = req.body;
-
-        // CHECK EMPTY
-
-        if (!name || !email || !password) {
-
-            return res.status(400).json({
-
-                message: "All fields required"
-            });
-        }
-
-        // CHECK EXISTING USER
-
-        let existingUser =
-            await User.findOne({
-
-                email: email
-            });
-
-        if (existingUser) {
-
-            return res.status(400).json({
-
-                message: "User already exists"
-            });
-        }
-
-        // CREATE USER
-
-        // HASH PASSWORD
-
-let hashedPassword =
-    await bcrypt.hash(password, 10);
-
-// CREATE USER
-
-let newUser = new User({
-
-    name,
-
-    email,
-
-    password: hashedPassword
-});
-
-        // SAVE TO DATABASE
-
-        await newUser.save();
-
-        res.status(201).json({
-
-            message: "Signup successful",
-
-            user: newUser
-        });
-
-    } catch(error) {
-
-        console.log(error);
-
-        res.status(500).json({
-
-            message: "Server error"
-        });
+    if (!isText(name, 50) || !isText(email, 200) || !isText(password, 200)) {
+        return res.status(400).json({ message: "All fields required" });
     }
+
+    const cleanName = name.trim();
+
+    if (await User.findOne({ email })) {
+        return res.status(400).json({ message: "User already exists" });
+    }
+
+    // Posts and follows are linked by name, so names must be unique
+    const sameName = new RegExp(`^${escapeRegex(cleanName)}$`, "i");
+
+    if (cleanName.toLowerCase() === "global chat" || await User.findOne({ name: sameName })) {
+        return res.status(400).json({ message: "Name already taken" });
+    }
+
+    const user = new User({
+        name: cleanName,
+        email,
+        password: await bcrypt.hash(password, 10)
+    });
+
+    await user.save();
+
+    res.status(201).json({ message: "Signup successful" });
 }
-// LOGIN CONTROLLER
 
 async function login(req, res) {
 
-    try {
+    const { email, password } = req.body || {};
 
-        let {
-
-            email,
-
-            password
-
-        } = req.body;
-
-        // FIND USER
-
-        let user =
-            await User.findOne({
-
-                email: email
-            });
-
-        if (!user) {
-
-            return res.status(401).json({
-
-                message: "User not found"
-            });
-        }
-
-        // CHECK PASSWORD
-
-        let isMatch =
-            await bcrypt.compare(
-
-                password,
-
-                user.password
-            );
-
-        if (!isMatch) {
-
-            return res.status(401).json({
-
-                message: "Invalid password"
-            });
-        }
-
-        // CREATE TOKEN
-
-        let token = jwt.sign(
-
-            {
-
-                id: user._id
-            },
-
-            process.env.JWT_SECRET,
-
-            {
-
-                expiresIn: "7d"
-            }
-        );
-
-        // SUCCESS RESPONSE
-
-        res.status(200).json({
-
-            message: "Login successful",
-
-            token,
-
-            user
-        });
-
-    } catch(error) {
-
-        console.log(error);
-
-        res.status(500).json({
-
-            message: "Server error"
-        });
+    if (!isText(email, 200) || !isText(password, 200)) {
+        return res.status(400).json({ message: "All fields required" });
     }
+
+    const user = await User.findOne({ email });
+
+    if (!user || !(await bcrypt.compare(password, user.password))) {
+        return res.status(401).json({ message: "Wrong email or password" });
+    }
+
+    const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, {
+        expiresIn: "7d"
+    });
+
+    res.json({ message: "Login successful", token, user: privateUser(user) });
 }
+
 async function followUser(req, res) {
 
-    try {
+    const { targetUserName } = req.body || {};
 
-        let {
-
-            currentUserEmail,
-
-            targetUserName
-
-        } = req.body;
-
-        // FIND CURRENT USER
-
-        let currentUser =
-            await User.findOne({
-
-                email: currentUserEmail
-            });
-
-        // FIND TARGET USER
-
-        let targetUser =
-            await User.findOne({
-
-                name: targetUserName
-            });
-
-        if (!currentUser || !targetUser) {
-
-            return res.status(404).json({
-
-                message: "User not found"
-            });
-        }
-
-        // CHECK SELF FOLLOW
-
-        if (
-            currentUser.name === targetUserName
-        ) {
-
-            return res.status(400).json({
-
-                message:
-                    "Cannot follow yourself"
-            });
-        }
-
-        // UNFOLLOW
-
-        if (
-
-            currentUser.following.includes(
-
-                targetUserName
-            )
-
-        ) {
-
-            currentUser.following =
-
-                currentUser.following.filter(
-
-                    user =>
-                        user !== targetUserName
-                );
-
-            targetUser.followers =
-
-                targetUser.followers.filter(
-
-                    user =>
-                        user !== currentUser.name
-                );
-
-        } else {
-
-            // FOLLOW
-
-            currentUser.following.push(
-
-                targetUserName
-            );
-
-            targetUser.followers.push(
-
-                currentUser.name
-            );
-
-            // CREATE NOTIFICATION
-
-            let notification =
-                new Notification({
-
-                    receiver:
-                        targetUser.name,
-
-                    sender:
-                        currentUser.name,
-
-                    type: "follow",
-
-                    message:
-                        `${currentUser.name} started following you`
-                });
-
-            await notification.save();
-        }
-
-        // SAVE USERS
-
-        await currentUser.save();
-
-        await targetUser.save();
-
-        // RESPONSE
-
-        res.status(200).json({
-
-            message:
-                "Follow system updated",
-
-            currentUser: {
-
-                name:
-                    currentUser.name,
-
-                email:
-                    currentUser.email,
-
-                followers:
-                    currentUser.followers,
-
-                following:
-                    currentUser.following
-            }
-        });
-
-    } catch(error) {
-
-        console.log(error);
-
-        res.status(500).json({
-
-            message: "Server error"
-        });
+    if (!isText(targetUserName, 50)) {
+        return res.status(400).json({ message: "User name required" });
     }
+
+    const currentUser = req.user;
+    const targetUser = await User.findOne({ name: targetUserName });
+
+    if (!targetUser) {
+        return res.status(404).json({ message: "User not found" });
+    }
+
+    if (currentUser.name === targetUser.name) {
+        return res.status(400).json({ message: "Cannot follow yourself" });
+    }
+
+    let message;
+
+    if (currentUser.following.includes(targetUser.name)) {
+
+        currentUser.following =
+            currentUser.following.filter((n) => n !== targetUser.name);
+        targetUser.followers =
+            targetUser.followers.filter((n) => n !== currentUser.name);
+        message = `Unfollowed ${targetUser.name}`;
+
+    } else {
+
+        currentUser.following.push(targetUser.name);
+        targetUser.followers.push(currentUser.name);
+        message = `Now following ${targetUser.name}`;
+
+        await new Notification({
+            receiver: targetUser.name,
+            sender: currentUser.name,
+            type: "follow",
+            message: `${currentUser.name} started following you`
+        }).save();
+    }
+
+    await currentUser.save();
+    await targetUser.save();
+
+    res.json({ message, currentUser: privateUser(currentUser) });
 }
+
+async function getMe(req, res) {
+    res.json(privateUser(req.user));
+}
+
+async function updateMe(req, res) {
+
+    const { bio } = req.body || {};
+
+    if (typeof bio !== "string" || bio.length > 300) {
+        return res.status(400).json({ message: "Bio must be 300 characters or less" });
+    }
+
+    req.user.bio = bio.trim();
+    await req.user.save();
+
+    res.json(privateUser(req.user));
+}
+
 async function getUser(req, res) {
 
-    try {
+    const user = await User.findById(req.params.id);
 
-        let email =
-            req.params.email;
-
-        let user =
-            await User.findOne({
-
-                email
-            });
-
-        if (!user) {
-
-            return res.status(404).json({
-
-                message: "User not found"
-            });
-        }
-
-        res.status(200).json(user);
-
-    } catch(error) {
-
-        console.log(error);
-
-        res.status(500).json({
-
-            message: "Server error"
-        });
+    if (!user) {
+        return res.status(404).json({ message: "User not found" });
     }
+
+    res.json(publicUser(user));
 }
+
+async function getAllUsers(req, res) {
+    const users = await User.find({});
+    res.json(users.map((u) => ({ _id: u._id, name: u.name })));
+}
+
 async function searchUsers(req, res) {
 
-    try {
+    const { query } = req.query;
 
-        let query =
-            req.query.query;
+    if (!isText(query, 50)) return res.json([]);
 
-        let users =
-            await User.find({
+    const users = await User.find({
+        name: { $regex: escapeRegex(query), $options: "i" }
+    });
 
-                name: {
-
-                    $regex: query,
-
-                    $options: "i"
-                }
-            });
-
-        res.status(200).json(users);
-
-    } catch(error) {
-
-        console.log(error);
-
-        res.status(500).json({
-
-            message: "Server error"
-        });
-    }
+    res.json(users.map((u) => ({ _id: u._id, name: u.name })));
 }
-async function getNotifications(
 
-    req,
+async function getNotifications(req, res) {
 
-    res
-) {
+    const notifications = await Notification
+        .find({ receiver: req.user.name })
+        .sort({ createdAt: -1 });
 
-    try {
-
-        let username =
-            req.params.username;
-
-        let notifications =
-            await Notification.find({
-
-                receiver: username
-            })
-
-            .sort({
-
-                createdAt: -1
-            });
-
-        res.status(200).json(
-
-            notifications
-        );
-
-    } catch(error) {
-
-        console.log(error);
-
-        res.status(500).json({
-
-            message:
-                "Server error"
-        });
-    }
+    res.json(notifications);
 }
-async function updateProfilePicture(req, res) {
-    try {
-        // Placeholder implementation: profile picture upload handling goes here.
-        // For now, respond with Not Implemented.
-        return res.status(501).json({ message: "Not implemented" });
-    } catch (error) {
-        console.log(error);
-        return res.status(500).json({ message: "Server error" });
-    }
-}
-async function getAllUsers(req, res) {
 
-    try {
-
-        const users = await User.find(
-            {},
-            "name email"
-        );
-
-        res.status(200).json(users);
-
-    } catch (error) {
-
-        console.log(error);
-
-        res.status(500).json({
-
-            message: "Server Error"
-
-        });
-
-    }
-
-}
 module.exports = {
-
     signup,
-
     login,
-
     followUser,
-    
+    getMe,
+    updateMe,
     getUser,
-
     getAllUsers,
-
     searchUsers,
-
     getNotifications
 };

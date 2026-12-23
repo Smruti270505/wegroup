@@ -37,8 +37,9 @@ comments: [
 
         type: String,
 
+        // A function, so each post gets its own time
         default:
-            new Date().toLocaleString()
+            () => new Date().toLocaleString()
     },
     image: {
 

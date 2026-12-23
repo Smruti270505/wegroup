@@ -1,210 +1,47 @@
-// ================= IMAGE PREVIEW =================
-
 function previewImage() {
-
-    let imageInput =
-        document.getElementById("imageInput");
-
-    let preview =
-        document.getElementById("preview");
-
-    let file =
-        imageInput.files[0];
+    const file = document.getElementById("imageInput").files[0];
+    const preview = document.getElementById("preview");
 
     if (file) {
-
-        preview.src =
-            URL.createObjectURL(file);
-
+        preview.src = URL.createObjectURL(file);
         preview.style.display = "block";
     }
 }
 
-// ================= CHARACTER COUNTER =================
-
 function updateCounter() {
-
-    let postInput =
-        document.getElementById("postInput");
-
+    const postInput = document.getElementById("postInput");
     if (!postInput) return;
-
-    let text =
-        postInput.value;
-
-    document.getElementById("charCount").innerText =
-        text.length + " / 200";
+    document.getElementById("charCount").innerText = postInput.value.length + " / 200";
 }
-
-// ================= SEARCH POSTS =================
 
 function searchPosts() {
+    const searchText = document.getElementById("searchInput").value.toLowerCase();
 
-    let searchText =
-        document.getElementById("searchInput")
-        .value
-        .toLowerCase();
-
-    let posts =
-        document.querySelectorAll(".post");
-
-    posts.forEach(function(post) {
-
-        let text =
-            post.innerText.toLowerCase();
-
-        if (text.includes(searchText)) {
-
-            post.style.display = "block";
-
-        } else {
-
-            post.style.display = "none";
-        }
+    document.querySelectorAll(".post").forEach((post) => {
+        const match = post.textContent.toLowerCase().includes(searchText);
+        post.style.display = match ? "block" : "none";
     });
 }
-
-// ================= DARK MODE =================
 
 function toggleDarkMode() {
-
-    document.body.classList.toggle("dark-mode");
-
-    if (
-        document.body.classList.contains("dark-mode")
-    ) {
-
-        localStorage.setItem(
-            "theme",
-            "dark"
-        );
-
-    } else {
-
-        localStorage.setItem(
-            "theme",
-            "light"
-        );
-    }
+    const dark = document.body.classList.toggle("dark-mode");
+    localStorage.setItem("theme", dark ? "dark" : "light");
 }
-// ================= UPDATE STATS =================
 
-function updateStats() {
-
-    let posts =
-        JSON.parse(localStorage.getItem("posts")) || [];
-
-    let totalPosts =
-        document.getElementById("totalPosts");
-
-    if (totalPosts) {
-
-        totalPosts.innerText = posts.length;
-    }
-}
-function sharePost(id) {
-
-    let postLink =
-        `https://wegroup.com/post/${id}`;
-
-    navigator.clipboard.writeText(postLink);
-
-    alert("Post link copied!");
-}
-function sortPosts(type) {
-
-    let posts =
-        JSON.parse(localStorage.getItem("posts")) || [];
-
-    if (type === "liked") {
-
-        posts.sort(function(a, b) {
-
-            return b.likes - a.likes;
+async function saveBio() {
+    try {
+        const user = await api("/users/me", "PUT", {
+            bio: document.getElementById("bioInput").value
         });
-
-    } else {
-
-        posts.sort(function(a, b) {
-
-            return b.id - a.id;
-        });
-    }
-
-    localStorage.setItem(
-        "posts",
-        JSON.stringify(posts)
-    );
-
-    displayPosts();
-}
-function saveBio() {
-
-    let bio =
-        document.getElementById("bioInput").value;
-
-    let currentUser =
-        JSON.parse(localStorage.getItem("currentUser"));
-
-    let users =
-        JSON.parse(localStorage.getItem("users")) || [];
-
-    users = users.map(function(user) {
-
-        if (user.email === currentUser.email) {
-
-            user.bio = bio;
-        }
-
-        return user;
-    });
-
-    localStorage.setItem(
-        "users",
-        JSON.stringify(users)
-    );
-
-    currentUser.bio = bio;
-
-    localStorage.setItem(
-        "currentUser",
-        JSON.stringify(currentUser)
-    );
-
-    alert("Bio updated!");
-}
-if (window.location.pathname.includes("settings.html")) {
-
-    let currentUser =
-        JSON.parse(localStorage.getItem("currentUser"));
-
-    if (currentUser) {
-
-        document.getElementById("bioInput").value =
-            currentUser.bio || "";
+        localStorage.setItem("currentUser", JSON.stringify(user));
+        alert("Bio updated!");
+    } catch (error) {
+        alert(error.message);
     }
 }
-function loadOnlineUsers() {
 
-    let container =
-        document.getElementById("onlineUsers");
-
-    if (!container) return;
-
-    let users =
-        JSON.parse(localStorage.getItem("users")) || [];
-
-    container.innerHTML = "";
-
-    users.forEach(function(user) {
-
-        if (user.online) {
-
-            container.innerHTML += `
-
-                <p>🟢 ${user.name}</p>
-
-            `;
-        }
-    });
+function resetApp() {
+    if (!confirm("Clear saved settings and log out?")) return;
+    localStorage.clear();
+    window.location.href = "login.html";
 }

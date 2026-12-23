@@ -1,60 +1,31 @@
 const jwt = require("jsonwebtoken");
+const User = require("../models/User");
 
-async function authMiddleware(
-
-    req,
-
-    res,
-
-    next
-) {
-
+// Returns the user a token belongs to, or null
+async function userFromToken(token) {
     try {
-
-        let token =
-            req.header("Authorization");
-
-        // CHECK TOKEN
-
-        if (!token) {
-
-            return res.status(401).json({
-
-                message: "Access denied"
-            });
-        }
-
-        // REMOVE BEARER
-
-        token =
-            token.replace("Bearer ", "");
-
-        // VERIFY TOKEN
-
-        let verified =
-            jwt.verify(
-
-                token,
-
-                process.env.JWT_SECRET
-            );
-
-        // SAVE USER
-
-        req.user = verified;
-
-        next();
-
-    } catch(error) {
-
-        console.log(error);
-
-        res.status(401).json({
-
-            message: "Invalid token"
-        });
+        const verified = jwt.verify(token, process.env.JWT_SECRET);
+        return await User.findById(verified.id);
+    } catch (error) {
+        return null;
     }
 }
 
-module.exports =
-    authMiddleware;
+async function authMiddleware(req, res, next) {
+
+    const header = req.header("Authorization") || "";
+    const token = header.replace("Bearer ", "");
+
+    const user = token ? await userFromToken(token) : null;
+
+    if (!user) {
+        return res.status(401).json({ message: "Please login again" });
+    }
+
+    // Who the user is comes from the token, never from the request body
+    req.user = user;
+    next();
+}
+
+module.exports = authMiddleware;
+module.exports.userFromToken = userFromToken;

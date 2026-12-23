@@ -1,696 +1,232 @@
-// ================= CREATE POST =================
+let allPosts = [];
+let sortType = "newest";
 
 async function createPost() {
 
-    let postInput =
-        document.getElementById("postInput");
-
-    let content =
-        postInput.value.trim();
+    const postInput = document.getElementById("postInput");
+    const imageInput = document.getElementById("imageInput");
+    const content = postInput.value.trim();
 
     if (!content) {
-
         alert("Post cannot be empty!");
-
         return;
     }
 
-    let currentUser =
-        JSON.parse(
+    const formData = new FormData();
+    formData.append("content", content);
 
-            localStorage.getItem(
-                "currentUser"
-            ) || "{}"
-        );
-
-    let token =
-        localStorage.getItem("token");
+    if (imageInput.files[0]) {
+        formData.append("image", imageInput.files[0]);
+    }
 
     try {
-
-        let image =
-            document.getElementById(
-                "postImage"
-            ).files[0];
-
-        let formData =
-            new FormData();
-
-        formData.append(
-            "username",
-            currentUser.name
-        );
-
-        formData.append(
-            "content",
-            content
-        );
-
-        if (image) {
-
-            formData.append(
-                "image",
-                image
-            );
-        }
-
-        let response =
-            await fetch(
-
-                "http://localhost:5000/posts",
-
-                {
-
-                    method: "POST",
-
-                    headers: {
-
-    Authorization:
-        `Bearer ${token}`
-},
-
-                    body: formData
-                }
-            );
-
-        let data =
-            await response.json();
-
-        alert(data.message);
+        await api("/posts", "POST", formData);
 
         postInput.value = "";
-
+        imageInput.value = "";
+        document.getElementById("preview").style.display = "none";
+        updateCounter();
         loadPosts();
 
-    } catch(error) {
-
-        console.log(error);
-
-        alert("Failed to create post");
+    } catch (error) {
+        alert(error.message);
     }
 }
 
-// ================= LOAD POSTS =================
-
 async function loadPosts() {
 
-    let postsContainer =
-        document.getElementById(
-            "postsContainer"
-        );
-
-    if (!postsContainer) return;
+    if (!document.getElementById("postsContainer")) return;
 
     try {
-
-        let response =
-            await fetch(
-                "http://localhost:5000/posts"
-            );
-
-        let posts =
-            await response.json();
-
-        postsContainer.innerHTML = "";
-
-        posts.reverse();
-
-        posts.forEach(function(post) {
-
-            postsContainer.innerHTML += `
-
-                <div class="post">
-
-                    <div class="post-header">
-
-                        <img
-                            src="https://ui-avatars.com/api/?name=${post.username}"
-                            class="avatar"
-                        >
-
-                        <div>
-
-                            <h3>${post.username}</h3>
-
-                            <small>${post.time}</small>
-
-                        </div>
-
-                    </div>
-
-                    <p class="post-content">
-                    ${post.image ? `
-
-    <img
-        src="${post.image}"
-        class="post-image"
-    >
-
-` : ""}
-                        ${post.content}
-
-                    </p>
-
-                    <div class="post-actions">
-
-                        <button onclick="likePost('${post._id}')">
-
-                            ❤️ ${post.likes.length}
-
-                        </button>
-
-                        <button onclick="toggleCommentBox('${post._id}')">
-
-                            💬 Comment
-
-                        </button>
-
-                        <button onclick="sharePost()">
-
-                            📤 Share
-
-                        </button>
-
-                        <button onclick="followUser('${post.username}')">
-
-                            ➕ Follow
-
-                        </button>
-
-                    </div>
-
-                    <div
-                        id="commentBox-${post._id}"
-                        class="comment-box"
-                        style="display:none;"
-                    >
-
-                        <input
-                            type="text"
-                            placeholder="Write comment..."
-                            id="commentInput-${post._id}"
-                        >
-
-                        <button onclick="addComment('${post._id}')">
-
-                            Post
-
-                        </button>
-
-                        <div class="comments-list">
-
-                            ${post.comments.map(function(comment) {
-
-                                return `
-
-                                    <p>
-
-                                        <strong>
-
-                                            ${comment.username}
-
-                                        </strong>
-
-                                        : ${comment.text}
-
-                                    </p>
-                                `;
-
-                            }).join("")}
-
-                        </div>
-
-                    </div>
-
-                </div>
-            `;
-        });
-
-    } catch(error) {
-
+        allPosts = await api("/posts");
+        renderPosts();
+        updateStats();
+    } catch (error) {
         console.log(error);
-
         alert("Failed to load posts");
     }
 }
 
-// ================= LIKE POST =================
+function renderPosts() {
+
+    const posts = [...allPosts].reverse();
+
+    if (sortType === "liked") {
+        posts.sort((a, b) => b.likeCount - a.likeCount);
+    }
+
+    document.getElementById("postsContainer").innerHTML = posts.map((post) => `
+        <div class="post" id="post-${post._id}">
+
+            <div class="post-header">
+                <img src="${avatarUrl(post.username)}" class="avatar">
+                <div>
+                    <h3>${escapeHtml(post.username)}</h3>
+                    <small>${escapeHtml(post.time)}</small>
+                </div>
+            </div>
+
+            ${post.image ? `<img src="${escapeHtml(post.image)}" class="post-image">` : ""}
+
+            <p class="post-content">${escapeHtml(post.content)}</p>
+
+            <div class="post-actions">
+                <button onclick="likePost('${post._id}')">❤️ ${post.likeCount}</button>
+                <button onclick="toggleCommentBox('${post._id}')">💬 Comment</button>
+                <button onclick="sharePost('${post._id}')">📤 Share</button>
+                <button data-name="${escapeHtml(post.username)}"
+                        onclick="followUser(this.dataset.name)">➕ Follow</button>
+            </div>
+
+            <div id="commentBox-${post._id}" class="comment-box" style="display:none;">
+                <input type="text" placeholder="Write comment..." id="commentInput-${post._id}">
+                <button onclick="addComment('${post._id}')">Post</button>
+                <div class="comments-list">
+                    ${post.comments.map((c) => `
+                        <p><strong>${escapeHtml(c.username)}</strong>: ${escapeHtml(c.text)}</p>
+                    `).join("")}
+                </div>
+            </div>
+        </div>
+    `).join("");
+}
+
+function sortPosts(type) {
+    sortType = type;
+    renderPosts();
+}
+
+function updateStats() {
+    const total = document.getElementById("totalPosts");
+    if (total) total.innerText = allPosts.length;
+}
 
 async function likePost(postId) {
-
-    let currentUser =
-        JSON.parse(
-
-            localStorage.getItem(
-                "currentUser"
-            ) || "{}"
-        );
-    let token =
-    localStorage.getItem("token");
-
     try {
-
-        await fetch(
-
-            `http://localhost:5000/posts/like/${postId}`,
-
-            {
-
-                method: "PUT",
-
-                headers: {
-
-    "Content-Type":
-        "application/json",
-
-    "Authorization":
-        `Bearer ${token}`
-},
-
-                body: JSON.stringify({
-
-                    username:
-                        currentUser.email
-                })
-            }
-        );
-
+        await api(`/posts/like/${postId}`, "PUT");
         loadPosts();
-
-    } catch(error) {
-
-        console.log(error);
-
-        alert("Failed to like post");
+    } catch (error) {
+        alert(error.message);
     }
 }
-
-// ================= TOGGLE COMMENT =================
 
 function toggleCommentBox(postId) {
-
-    let box =
-        document.getElementById(
-            `commentBox-${postId}`
-        );
-
-    if (box.style.display === "none") {
-
-        box.style.display = "block";
-
-    } else {
-
-        box.style.display = "none";
-    }
+    const box = document.getElementById(`commentBox-${postId}`);
+    box.style.display = box.style.display === "none" ? "block" : "none";
 }
-
-// ================= ADD COMMENT =================
 
 async function addComment(postId) {
 
-    let input =
-        document.getElementById(
-            `commentInput-${postId}`
-        );
-
-    let text =
-        input.value.trim();
+    const text = document.getElementById(`commentInput-${postId}`).value.trim();
 
     if (!text) {
-
         alert("Comment empty");
-
         return;
     }
 
-    let currentUser =
-        JSON.parse(
-
-            localStorage.getItem(
-                "currentUser"
-            ) || "{}"
-        );
-        let token =
-    localStorage.getItem("token");
-
     try {
-
-        await fetch(
-
-            `http://localhost:5000/posts/comment/${postId}`,
-
-            {
-
-                method: "PUT",
-
-                headers: {
-
-    "Content-Type":
-        "application/json",
-
-    "Authorization":
-        `Bearer ${token}`
-},
-
-                body: JSON.stringify({
-
-                    username:
-                        currentUser.name,
-
-                    text
-                })
-            }
-        );
-
-        input.value = "";
-
+        await api(`/posts/comment/${postId}`, "PUT", { text });
         loadPosts();
-
-    } catch(error) {
-
-        console.log(error);
-
-        alert("Failed to comment");
+    } catch (error) {
+        alert(error.message);
     }
 }
 
-// ================= SHARE POST =================
-
-function sharePost() {
-
-    navigator.clipboard.writeText(
-
-        window.location.href
-    );
-
-    alert("Post link copied 🚀");
+function sharePost(postId) {
+    const link = new URL(`dashboard.html#post-${postId}`, window.location.href);
+    navigator.clipboard.writeText(link.href);
+    alert("Post link copied!");
 }
-
-// ================= FOLLOW USER =================
-
-// ================= FOLLOW USER =================
 
 async function followUser(username) {
-
-    // SAFE USER FETCH
-
-    let savedUser =
-        localStorage.getItem(
-            "currentUser"
-        );
-
-    if (
-        !savedUser ||
-        savedUser === "undefined"
-    ) {
-
-        alert(
-            "Please login again"
-        );
-
-        return;
-    }
-
-    let currentUser =
-        JSON.parse(savedUser);
-        let token =
-    localStorage.getItem("token");
-
     try {
-
-        let response =
-            await fetch(
-
-                "http://localhost:5000/users/follow",
-
-                {
-
-                    method: "PUT",
-
-                    headers: {
-
-    "Content-Type":
-        "application/json",
-
-    "Authorization":
-        `Bearer ${token}`
-},
-
-                    body: JSON.stringify({
-
-                        currentUserEmail:
-                            currentUser.email,
-
-                        targetUserName:
-                            username
-                    })
-                }
-            );
-
-        let data =
-            await response.json();
-
+        const data = await api("/users/follow", "PUT", { targetUserName: username });
+        localStorage.setItem("currentUser", JSON.stringify(data.currentUser));
         alert(data.message);
-
-        // SAVE UPDATED USER
-
-        if (data.currentUser) {
-
-            localStorage.setItem(
-
-                "currentUser",
-
-                JSON.stringify(
-                    data.currentUser
-                )
-            );
-        }
-
-    } catch(error) {
-
-        console.log(error);
-
-        alert("Follow failed");
+    } catch (error) {
+        alert(error.message);
     }
 }
-
-// ================= LOAD SAVED POSTS =================
 
 function loadSavedPosts() {
-
-    let container =
-        document.getElementById(
-            "savedPostsContainer"
-        );
-
-    if (!container) return;
-
-    container.innerHTML = `
-
-        <p>
-
-            Saved posts feature coming soon ⭐
-
-        </p>
-    `;
+    const container = document.getElementById("savedPostsContainer");
+    if (container) container.innerHTML = "<p>Saved posts feature coming soon ⭐</p>";
 }
 
-// ================= LOAD SUGGESTED USERS =================
+async function loadSuggestedUsers() {
 
-function loadSuggestedUsers() {
-
-    let container =
-        document.getElementById(
-            "suggestedUsers"
-        );
-
+    const container = document.getElementById("suggestedUsers");
     if (!container) return;
 
-    let users =
-        JSON.parse(
+    try {
+        const users = await api("/users/all");
+        const me = getCurrentUser() || {};
 
-            localStorage.getItem(
-                "users"
-            ) || "[]"
-        );
-
-    let currentUser =
-        JSON.parse(
-
-            localStorage.getItem(
-                "currentUser"
-            ) || "{}"
-        );
-
-    container.innerHTML = "";
-
-    users.forEach(function(user) {
-
-        if (
-            user.email !== currentUser.email
-        ) {
-
-            container.innerHTML += `
-
+        container.innerHTML = users
+            .filter((user) => user.name !== me.name)
+            .map((user) => `
                 <div class="suggest-user">
-
-                    <img
-                        src="https://ui-avatars.com/api/?name=${user.name}"
-                        class="avatar"
-                    >
-
-                    <p>${user.name}</p>
-
+                    <img src="${avatarUrl(user.name)}" class="avatar">
+                    <p>${escapeHtml(user.name)}</p>
                 </div>
-            `;
-        }
-    });
-}
+            `).join("");
 
-// ================= LOAD EXPLORE POSTS =================
+    } catch (error) {
+        console.log(error);
+    }
+}
 
 async function loadExplorePosts() {
 
-    let container =
-        document.getElementById(
-            "explorePosts"
-        );
-
+    const container = document.getElementById("explorePosts");
     if (!container) return;
 
     try {
+        const posts = await api("/posts");
 
-        let response =
-            await fetch(
-                "http://localhost:5000/posts"
-            );
-
-        let posts =
-            await response.json();
-
-        container.innerHTML = "";
-
-        posts.forEach(function(post) {
-
-            container.innerHTML += `
-
-                <div class="post">
-
-                    <div class="post-header">
-
-                        <img
-                            src="https://ui-avatars.com/api/?name=${post.username}"
-                            class="avatar"
-                        >
-
-                        <h3>${post.username}</h3>
-
-                    </div>
-
-                    <p>${post.content}</p>
-
-                    <small>${post.time}</small>
-
+        container.innerHTML = posts.map((post) => `
+            <div class="post">
+                <div class="post-header">
+                    <img src="${avatarUrl(post.username)}" class="avatar">
+                    <h3>${escapeHtml(post.username)}</h3>
                 </div>
-            `;
-        });
+                <p>${escapeHtml(post.content)}</p>
+                <small>${escapeHtml(post.time)}</small>
+            </div>
+        `).join("");
 
-    } catch(error) {
-
+    } catch (error) {
         console.log(error);
     }
 }
-// ================= SEARCH USERS =================
 
 async function searchUsers() {
 
-    let query =
-        document.getElementById(
-            "searchInput"
-        ).value;
-
-    let container =
-        document.getElementById(
-            "searchResults"
-        );
+    const query = document.getElementById("userSearchInput").value.trim();
+    const container = document.getElementById("searchResults");
 
     if (!query) {
-
         container.innerHTML = "";
-
         return;
     }
 
     try {
+        const users = await api(`/users/search/users?query=${encodeURIComponent(query)}`);
 
-        let response =
-            await fetch(
+        container.innerHTML = users.map((user) => `
+            <div class="search-user">
+                <img src="${avatarUrl(user.name)}" class="avatar">
+                <div><h3>${escapeHtml(user.name)}</h3></div>
+                <button onclick="visitProfile('${user._id}')">Visit</button>
+            </div>
+        `).join("");
 
-                `http://localhost:5000/users/search/users?query=${query}`
-            );
-
-        let users =
-            await response.json();
-
-        container.innerHTML = "";
-
-        users.forEach(function(user) {
-
-            container.innerHTML += `
-
-                <div class="search-user">
-
-                    <img
-                        src="https://ui-avatars.com/api/?name=${user.name}"
-                        class="avatar"
-                    >
-
-                    <div>
-
-                        <h3>${user.name}</h3>
-
-                        <p>${user.email}</p>
-
-                    </div>
-
-                    <button
-                        onclick="visitProfile('${user.email}')"
-                    >
-
-                        Visit
-
-                    </button>
-
-                </div>
-            `;
-        });
-
-    } catch(error) {
-
+    } catch (error) {
         console.log(error);
     }
 }
-// ================= VISIT PROFILE =================
 
-function visitProfile(email) {
-
-    localStorage.setItem(
-
-        "visitProfileEmail",
-
-        email
-    );
-
-    window.location.href =
-        "visitProfile.html";
+function visitProfile(id) {
+    localStorage.setItem("visitProfileId", id);
+    window.location.href = "visitProfile.html";
 }
-
-// ================= INITIAL LOAD =================
-
-loadPosts();
-
-loadExplorePosts();
-
-loadSuggestedUsers();
-
-loadSavedPosts();

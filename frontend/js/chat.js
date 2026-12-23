@@ -1,301 +1,129 @@
-const socket =
-    io("http://localhost:5000");
+const GROUP = "Global Chat";
 
-let currentUserData =
-    localStorage.getItem(
-        "currentUser"
-    );
+const socket = io(API_URL, {
+    auth: { token: localStorage.getItem("token") }
+});
 
-if (
+const currentUser = getCurrentUser() || {};
+const messageInput = document.getElementById("messageInput");
+const messagesBox = document.getElementById("messages");
+const userList = document.getElementById("userList");
 
-    !currentUserData ||
+let selected = GROUP;     // the open conversation
+let typingTimer;
 
-    currentUserData === "undefined"
+socket.on("connect_error", (error) => {
+    if (error.message === "Please login again") logout();
+});
 
-) {
-
-    alert("Please login first");
-
-    window.location.href =
-        "login.html";
-
+function findCard(name) {
+    return [...userList.children].find((card) => card.dataset.name === name);
 }
 
-let currentUser =
-    JSON.parse(
-        currentUserData
-    );
-// REGISTER USER
-
-socket.emit(
-
-    "userOnline",
-
-    currentUser.name
-);
-
-// SEND MESSAGE
-
-function sendMessage() {
-
-    let input =
-        document.getElementById(
-            "messageInput"
-        );
-
-    let message =
-        input.value.trim();
-
-    if (!message) return;
-
-    let currentUser =
-        JSON.parse(
-
-            localStorage.getItem(
-                "currentUser"
-            ) || "{}"
-        );
-
-    socket.emit(
-
-        "sendMessage",
-
-        {
-
-            username:
-                currentUser.name,
-
-            message
-        }
-    );
-    fetch(
-
-    "http://localhost:5000/messages",
-
-    {
-
-        method: "POST",
-
-        headers: {
-
-            "Content-Type":
-                "application/json"
-        },
-
-        body: JSON.stringify({
-
-            sender:
-                currentUser.name,
-
-            receiver:
-                "Global Chat",
-
-            text:
-                message
-        })
-    }
-);
-
-    input.value = "";
+// Which conversation a message belongs to
+function conversationOf(m) {
+    if (m.receiver === GROUP) return GROUP;
+    return m.sender === currentUser.name ? m.receiver : m.sender;
 }
 
-// RECEIVE MESSAGE
+function messageHtml(m) {
+    return `
+        <div class="message ${m.sender === currentUser.name ? "mine" : ""}" data-id="${escapeHtml(m._id)}">
+            <strong>${escapeHtml(m.sender)}:</strong> ${escapeHtml(m.text)}
+        </div>
+    `;
+}
 
-socket.on(
+async function openChat(name) {
+    selected = name;
+    messagesBox.innerHTML = "";
+    document.getElementById("chatTitle").innerText = name;
+    document.getElementById("typingIndicator").innerText = "";
 
-    "receiveMessage",
+    [...userList.children].forEach((card) => {
+        card.classList.toggle("active-user", card.dataset.name === name);
+    });
+    findCard(name)?.classList.remove("unread");
 
-    (data) => {
-
-        let messages =
-            document.getElementById(
-                "messages"
-            );
-
-        messages.innerHTML += `
-
-            <div class="message">
-
-                <strong>
-
-                    ${data.username}
-
-                </strong>
-
-                : ${data.message}
-
-            </div>
-        `;
-    }
-);
-socket.on(
-
-    "onlineUsers",
-
-    (users) => {
-
-        let container =
-
-            document.getElementById(
-
-                "onlineUsers"
-            );
-
-        container.innerHTML = "";
-
-        users.forEach(
-
-            function(user) {
-
-                container.innerHTML += `
-
-                    <div>
-
-                        🟢 ${user}
-
-                    </div>
-                `;
-            }
-        );
-    }
-);
-let messageInput =
-
-    document.getElementById(
-
-        "messageInput"
-    );
-
-messageInput.addEventListener(
-
-    "input",
-
-    () => {
-
-        socket.emit(
-
-            "typing",
-
-            currentUser.name
-        );
-    }
-);
-socket.on(
-
-    "userTyping",
-
-    (username) => {
-
-        let indicator =
-
-            document.getElementById(
-
-                "typingIndicator"
-            );
-
-        indicator.innerText =
-
-            `${username} is typing...`;
-
-        setTimeout(
-
-            () => {
-
-                indicator.innerText = "";
-
-            },
-
-            2000
-        );
-    }
-);
-let selectedUser = null;
-
-async function loadUsers() {
+    // Keep the newest message in view
+    const scrollDown = () => { messagesBox.scrollTop = messagesBox.scrollHeight; };
 
     try {
+        const history = await api(`/messages/${encodeURIComponent(name)}`);
+        if (selected !== name) return;   // user already switched
 
-        let response =
+        // Skip anything that arrived live while history was loading
+        const shown = new Set([...messagesBox.children].map((el) => el.dataset.id));
+        messagesBox.insertAdjacentHTML("afterbegin",
+            history.filter((m) => !shown.has(m._id)).map(messageHtml).join(""));
+        scrollDown();
 
-            await fetch(
-                "http://localhost:5000/users/all"
-            );
-
-        let users =
-            await response.json();
-
-        let container =
-            document.getElementById(
-                "userList"
-            );
-
-        container.innerHTML = "";
-
-        users.forEach(user => {
-
-            if (
-
-                user.name === currentUser.name
-
-            ) return;
-
-            container.innerHTML += `
-
-                <div
-                    class="user-card"
-                    onclick="selectUser('${user.name}')"
-                >
-
-                    👤 ${user.name}
-
-                </div>
-
-            `;
-
-        });
-
-    }
-
-    catch(error){
-
+    } catch (error) {
         console.log(error);
-
     }
-
 }
 
-function selectUser(name){
+function sendMessage() {
+    const message = messageInput.value.trim();
+    if (!message) return;
 
-    selectedUser = name;
+    // The server saves the message and adds the sender's name
+    socket.emit("sendMessage", { to: selected, message });
+    messageInput.value = "";
+}
 
-    document.querySelectorAll(
+socket.on("receiveMessage", (m) => {
+    const conversation = conversationOf(m);
 
-        ".user-card"
+    if (conversation === selected) {
+        messagesBox.insertAdjacentHTML("beforeend", messageHtml(m));
+        messagesBox.scrollTop = messagesBox.scrollHeight;
+    } else if (m.sender !== currentUser.name) {
+        findCard(conversation)?.classList.add("unread");
+    }
+});
 
-    ).forEach(card=>{
+socket.on("onlineUsers", (users) => {
+    document.getElementById("onlineUsers").innerHTML =
+        users.map((user) => `<div>🟢 ${escapeHtml(user)}</div>`).join("");
+});
 
-        card.classList.remove(
+messageInput.addEventListener("input", () => socket.emit("typing", { to: selected }));
 
-            "active-user"
+messageInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") sendMessage();
+});
 
-        );
+socket.on("userTyping", ({ from, to }) => {
+    const conversation = to === GROUP ? GROUP : from;
+    if (conversation !== selected) return;
 
-        if(
+    const indicator = document.getElementById("typingIndicator");
+    indicator.innerText = `${from} is typing...`;
 
-            card.innerText.includes(name)
+    clearTimeout(typingTimer);
+    typingTimer = setTimeout(() => { indicator.innerText = ""; }, 2000);
+});
 
-        ){
+async function loadUsers() {
+    try {
+        const users = await api("/users/all");
+        const names = [GROUP, ...users
+            .map((user) => user.name)
+            .filter((name) => name !== currentUser.name)];
 
-            card.classList.add(
+        userList.innerHTML = names.map((name) => `
+            <div class="user-card" data-name="${escapeHtml(name)}"
+                 onclick="openChat(this.dataset.name)">
+                ${name === GROUP ? "👥" : "👤"} ${escapeHtml(name)}
+            </div>
+        `).join("");
 
-                "active-user"
+        openChat(GROUP);
 
-            );
-
-        }
-
-    });
-
+    } catch (error) {
+        console.log(error);
+    }
 }
 
 loadUsers();

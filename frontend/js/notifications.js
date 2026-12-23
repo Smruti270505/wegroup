@@ -1,43 +1,21 @@
 function showNotifications() {
-
-    let panel =
-        document.getElementById("notificationPanel");
-
-    panel.classList.toggle("show-notifications");
+    document.getElementById("notificationPanel").classList.toggle("show-notifications");
 }
 
-function loadNotifications() {
+async function loadNotifications() {
 
-    let panel =
-        document.getElementById("notificationPanel");
-
+    const panel = document.getElementById("notificationPanel");
     if (!panel) return;
 
-    let notifications =
-        JSON.parse(localStorage.getItem("notifications")) || [];
+    try {
+        const notifications = await api("/users/notifications");
 
-    panel.innerHTML = "<h3>Notifications</h3>";
+        panel.innerHTML = "<h3>Notifications</h3>" +
+            notifications.map((n) => `<p>${escapeHtml(n.message)}</p>`).join("");
 
-    notifications.forEach(function(note) {
+        document.getElementById("notificationCount").innerText = notifications.length;
 
-        panel.innerHTML += `
-            <p>${note}</p>
-        `;
-    });
-}
-function updateNotificationCount() {
-
-    let notifications =
-        JSON.parse(localStorage.getItem("notifications")) || [];
-
-    let count =
-        document.getElementById("notificationCount");
-
-    if (count) {
-
-        count.innerText = notifications.length;
+    } catch (error) {
+        console.log(error);
     }
 }
-loadOnlineUsers();
-
-updateNotificationCount();
