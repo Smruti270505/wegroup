@@ -1,6 +1,12 @@
 // Loaded first on every page
 
-const API_URL = "http://localhost:5000";
+// After deploying the backend, paste its address here (no "/" at the end)
+const LIVE_API_URL = "https://wegroup-tiyx.onrender.com";
+
+// Uses your own computer's backend when you run the app locally
+const API_URL = ["", "localhost", "127.0.0.1"].includes(window.location.hostname)
+    ? "http://localhost:5000"
+    : LIVE_API_URL;
 
 // Turns user text into plain text, so it can't run as code
 function escapeHtml(value) {
@@ -59,8 +65,9 @@ if (localStorage.getItem("theme") === "dark") {
 }
 
 // Pages that need a login
-const publicPages = ["", "index.html", "login.html", "signup.html"];
-const pageName = window.location.pathname.split("/").pop();
+// Some hosts drop ".html" from addresses, so compare without it
+const publicPages = ["", "index", "login", "signup"];
+const pageName = window.location.pathname.split("/").pop().replace(".html", "");
 
 if (!publicPages.includes(pageName) && !localStorage.getItem("token")) {
     window.location.href = "login.html";
